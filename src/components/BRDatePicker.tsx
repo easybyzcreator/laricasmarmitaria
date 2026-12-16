@@ -4,14 +4,20 @@ import { cn } from '../lib/utils';
 
 interface BRDatePickerProps {
   value: string; // "DD/MM/AAAA" or "AAAA-MM-DD" or empty
-  onChange: (formattedDateBR: string) => void;
+  onChange: (formattedDate: string) => void;
   placeholder?: string;
   className?: string;
+  inputClassName?: string;
   primaryColor?: string;
   minDate?: Date;
   maxDate?: Date;
   disablePast?: boolean;
   id?: string;
+  outputFormat?: 'br' | 'iso';
+  compact?: boolean;
+  align?: 'left' | 'right';
+  prefix?: string;
+  required?: boolean;
 }
 
 const MONTH_NAMES_PT = [
@@ -21,16 +27,55 @@ const MONTH_NAMES_PT = [
 
 const WEEKDAYS_SHORT_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
+const formatDateToBR = (d: Date) =>
+  `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+
+const brToIso = (br: string): string => {
+  const match = br.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return '';
+  return `${match[3]}-${match[2]}-${match[1]}`;
+};
+
+const normalizeToBR = (val: string): string => {
+  if (!val) return '';
+  const trimmed = val.trim();
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  return val;
+};
+
+const parseBRDate = (str: string): Date | null => {
+  const match = str.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!match) return null;
+  const d = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10) - 1;
+  const y = parseInt(match[3], 10);
+  if (isNaN(d) || isNaN(m) || isNaN(y) || y < 1900 || y > 2100 || m < 0 || m > 11 || d < 1 || d > 31) {
+    return null;
+  }
+  const date = new Date(y, m, d);
+  if (date.getFullYear() !== y || date.getMonth() !== m || date.getDate() !== d) return null;
+  return date;
+};
+
 export default function BRDatePicker({
   value,
   onChange,
   placeholder = 'DD/MM/AAAA',
   className,
+  inputClassName,
   primaryColor = '#000000',
   minDate,
   maxDate,
   disablePast = false,
-  id = 'br-datepicker'
+  id = 'br-datepicker',
+  outputFormat = 'br',
+  compact = false,
+  align = 'left',
+  prefix,
+  required = false
 }: BRDatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -48,31 +93,23 @@ export default function BRDatePicker({
   }, [minDate, disablePast]);
 
   // Normalize incoming value to DD/MM/AAAA for display and input
-  const displayValue = React.useMemo(() => {
-    if (!value) return '';
-    if (value.includes('-')) {
-      const parts = value.split('-');
-      if (parts.length === 3) {
-        return `${parts[2]}/${parts[1]}/${parts[0]}`;
-      }
+  const displayValue = React.useMemo(() => normalizeToBR(value), [value]);
+
+  const [inputText, setInputText] = useState(displayValue);
+
+  // Sync local text when external value changes (e.g., preset buttons or reset)
+  useEffect(() => {
+    setInputText(displayValue);
+    const parsed = parseBRDate(displayValue);
+    if (parsed) {
+      setViewDate(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
     }
-    return value;
-  }, [value]);
+  }, [displayValue]);
 
   // Current calendar viewing month and year
   const [viewDate, setViewDate] = useState<Date>(() => {
-    if (displayValue && displayValue.length === 10) {
-      const parts = displayValue.split('/');
-      if (parts.length === 3) {
-        const d = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10) - 1;
-        const y = parseInt(parts[2], 10);
-        if (!isNaN(d) && !isNaN(m) && !isNaN(y) && y > 1900 && y < 2100) {
-          return new Date(y, m, d);
-        }
-      }
-    }
-    return new Date();
+    const parsed = parseBRDate(displayValue);
+    return parsed || new Date();
   });
 
   // Close calendar popover on outside click
@@ -90,6 +127,19 @@ export default function BRDatePicker({
     };
   }, [isOpen]);
 
+  const emitDateBR = (dateStrBR: string) => {
+    if (!dateStrBR) {
+      onChange('');
+      return;
+    }
+    if (outputFormat === 'iso') {
+      const iso = brToIso(dateStrBR);
+      if (iso) onChange(iso);
+    } else {
+      onChange(dateStrBR);
+    }
+  };
+
   // Handle typing inside text input with auto mask DD/MM/AAAA
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let val = e.target.value.replace(/\D/g, '');
@@ -100,19 +150,36 @@ export default function BRDatePicker({
     } else if (val.length > 2) {
       formatted = val.slice(0, 2) + '/' + val.slice(2);
     }
-    onChange(formatted);
+    setInputText(formatted);
 
-    // If fully filled DD/MM/AAAA, update viewDate
-    if (formatted.length === 10) {
-      const parts = formatted.split('/');
-      const d = parseInt(parts[0], 10);
-      const m = parseInt(parts[1], 10) - 1;
-      const y = parseInt(parts[2], 10);
-      if (!isNaN(d) && !isNaN(m) && !isNaN(y) && y > 1900 && y < 2100) {
-        setViewDate(new Date(y, m, 1));
+    if (formatted === '') {
+      onChange('');
+      return;
+    }
+
+    if (outputFormat === 'iso') {
+      if (formatted.length === 10) {
+        const parsed = parseBRDate(formatted);
+        if (parsed) {
+          setViewDate(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
+          onChange(brToIso(formatted));
+        }
+      }
+    } else {
+      onChange(formatted);
+      if (formatted.length === 10) {
+        const parsed = parseBRDate(formatted);
+        if (parsed) {
+          setViewDate(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
+        }
       }
     }
   };
+
+  const selectedDateBR = React.useMemo(() => {
+    const parsed = parseBRDate(displayValue);
+    return parsed ? formatDateToBR(parsed) : '';
+  }, [displayValue]);
 
   // Calendar matrix calculation for viewDate
   const calendarDays = React.useMemo(() => {
@@ -145,21 +212,20 @@ export default function BRDatePicker({
       isDisabled: boolean;
     }> = [];
 
-    const today = new Date();
-    const todayStrBR = `${String(today.getDate()).padStart(2, '0')}/${String(today.getMonth() + 1).padStart(2, '0')}/${today.getFullYear()}`;
+    const todayStrBR = formatDateToBR(new Date());
 
     // Prev month days
     for (let i = firstDayIndex - 1; i >= 0; i--) {
       const dayNum = daysInPrevMonth - i;
       const d = new Date(year, month - 1, dayNum);
-      const dStr = `${String(dayNum).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
+      const dStr = formatDateToBR(d);
       days.push({
         date: d,
         isCurrentMonth: false,
         dayNumber: dayNum,
         dateStringBR: dStr,
         isToday: dStr === todayStrBR,
-        isSelected: dStr === displayValue,
+        isSelected: dStr === selectedDateBR,
         isDisabled: isDateDisabled(d)
       });
     }
@@ -167,14 +233,14 @@ export default function BRDatePicker({
     // Current month days
     for (let i = 1; i <= daysInMonth; i++) {
       const d = new Date(year, month, i);
-      const dStr = `${String(i).padStart(2, '0')}/${String(month + 1).padStart(2, '0')}/${year}`;
+      const dStr = formatDateToBR(d);
       days.push({
         date: d,
         isCurrentMonth: true,
         dayNumber: i,
         dateStringBR: dStr,
         isToday: dStr === todayStrBR,
-        isSelected: dStr === displayValue,
+        isSelected: dStr === selectedDateBR,
         isDisabled: isDateDisabled(d)
       });
     }
@@ -183,24 +249,25 @@ export default function BRDatePicker({
     const remaining = 42 - days.length;
     for (let i = 1; i <= remaining; i++) {
       const d = new Date(year, month + 1, i);
-      const dStr = `${String(i).padStart(2, '0')}/${String(month + 2).padStart(2, '0')}/${year}`;
+      const dStr = formatDateToBR(d);
       days.push({
         date: d,
         isCurrentMonth: false,
         dayNumber: i,
         dateStringBR: dStr,
         isToday: dStr === todayStrBR,
-        isSelected: dStr === displayValue,
+        isSelected: dStr === selectedDateBR,
         isDisabled: isDateDisabled(d)
       });
     }
 
     return days;
-  }, [viewDate, displayValue, effectiveMinDate, maxDate]);
+  }, [viewDate, selectedDateBR, effectiveMinDate, maxDate]);
 
   const handleSelectDay = (dateStrBR: string, isDisabled?: boolean) => {
     if (isDisabled) return;
-    onChange(dateStrBR);
+    setInputText(dateStrBR);
+    emitDateBR(dateStrBR);
     setIsOpen(false);
   };
 
@@ -217,42 +284,57 @@ export default function BRDatePicker({
   const handleTodayClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     const now = new Date();
-    const todayStr = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+    const todayStr = formatDateToBR(now);
     setViewDate(new Date(now.getFullYear(), now.getMonth(), 1));
-    onChange(todayStr);
+    setInputText(todayStr);
+    emitDateBR(todayStr);
     setIsOpen(false);
   };
 
   return (
-    <div ref={containerRef} className="relative w-full" id={id}>
+    <div ref={containerRef} className={cn("relative", compact ? "w-auto" : "w-full")} id={id}>
       <div 
         onClick={() => setIsOpen(true)}
         className={cn(
-          "w-full flex items-center justify-between p-3 rounded-xl border border-gray-300 bg-white transition-all cursor-pointer focus-within:ring-2 focus-within:border-black",
+          compact
+            ? "flex items-center justify-between gap-1.5 px-3 py-1.5 rounded-xl border border-gray-300 bg-white transition-all cursor-pointer focus-within:ring-2 focus-within:border-black"
+            : "w-full flex items-center justify-between p-3 rounded-xl border border-gray-300 bg-white transition-all cursor-pointer focus-within:ring-2 focus-within:border-black",
           className
         )}
       >
+        {prefix && (
+          <span className="text-[10px] font-bold text-gray-400 uppercase shrink-0 select-none">
+            {prefix}
+          </span>
+        )}
         <input
           type="text"
+          inputMode="numeric"
+          required={required}
           placeholder={placeholder}
-          value={displayValue}
+          value={inputText}
           onChange={handleInputChange}
           onClick={(e) => {
             e.stopPropagation();
             setIsOpen(true);
           }}
-          className="w-full bg-transparent outline-none text-black font-semibold placeholder:text-gray-400 text-sm"
+          className={cn(
+            "bg-transparent outline-none text-black font-semibold placeholder:text-gray-400",
+            compact ? "w-[82px] text-xs font-bold text-gray-800" : "w-full text-sm",
+            inputClassName
+          )}
         />
 
-        <div className="flex items-center gap-1 pl-2 text-gray-500">
-          {displayValue && (
+        <div className={cn("flex items-center gap-0.5 text-gray-500 shrink-0", compact ? "pl-0.5" : "pl-2")}>
+          {inputText && !compact && (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                setInputText('');
                 onChange('');
               }}
-              className="p-1 hover:text-red-500 rounded-full transition-colors"
+              className="p-1 hover:text-red-500 rounded-full transition-colors cursor-pointer"
               title="Limpar data"
             >
               <X size={14} />
@@ -264,17 +346,22 @@ export default function BRDatePicker({
               e.stopPropagation();
               setIsOpen(!isOpen);
             }}
-            className="p-1 text-gray-700 hover:text-black transition-colors"
+            className={cn("text-gray-700 hover:text-black transition-colors cursor-pointer", compact ? "p-0.5" : "p-1")}
             title="Abrir calendário"
           >
-            <CalendarIcon size={18} />
+            <CalendarIcon size={compact ? 15 : 18} />
           </button>
         </div>
       </div>
 
       {/* Calendar Popover */}
       {isOpen && (
-        <div className="absolute z-50 mt-2 left-0 right-0 sm:right-auto sm:w-80 bg-white rounded-2xl shadow-2xl border border-gray-200 p-4 animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className={cn(
+            "absolute z-[70] mt-2 w-72 sm:w-80 bg-white rounded-2xl shadow-2xl border border-gray-200 p-4 animate-in fade-in zoom-in-95 duration-150",
+            align === 'right' ? "right-0" : "left-0"
+          )}
+        >
           {/* Header */}
           <div className="flex items-center justify-between pb-3 mb-3 border-b border-gray-100">
             <div className="font-bold text-sm text-gray-900 font-sans">
@@ -344,13 +431,28 @@ export default function BRDatePicker({
 
           <div className="mt-3 pt-2 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
             <span>Formato: <strong>DD/MM/AAAA</strong></span>
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="font-bold text-black hover:underline"
-            >
-              Fechar
-            </button>
+            <div className="flex items-center gap-3">
+              {inputText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputText('');
+                    onChange('');
+                    setIsOpen(false);
+                  }}
+                  className="font-bold text-red-500 hover:underline cursor-pointer"
+                >
+                  Limpar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="font-bold text-black hover:underline cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
           </div>
         </div>
       )}

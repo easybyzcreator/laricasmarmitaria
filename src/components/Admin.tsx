@@ -2138,19 +2138,20 @@ export default function Admin({ settings, setSettings, setIsAdmin }: {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const parseDateString = (str: string, lang?: string) => {
-      if (!str || !str.includes('/')) return null;
-      const parts = str.split('/');
-      if (parts.length !== 3) return null;
+    const parseDateString = (str: string) => {
+      if (!str) return null;
+      const dateMatch = str.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      if (!dateMatch) return null;
       
-      let month = parseInt(parts[0]);
-      let day = parseInt(parts[1]);
-      let year = parseInt(parts[2]);
+      let day = parseInt(dateMatch[1], 10);
+      let month = parseInt(dateMatch[2], 10);
+      const year = parseInt(dateMatch[3], 10);
 
-      // Always treat as MM/DD/YYYY by default (USA pattern), but if the first part (month) is > 12, it is definitely DD/MM/YYYY
-      if (month > 12) {
-        day = parseInt(parts[0]);
-        month = parseInt(parts[1]);
+      // Default to DD/MM/YYYY (Brazilian standard); fallback only if second part > 12
+      if (month > 12 && day <= 12) {
+        const tmp = day;
+        day = month;
+        month = tmp;
       }
       
       if (!day || !month || !year || month > 12) return null;
@@ -2160,7 +2161,7 @@ export default function Admin({ settings, setSettings, setIsAdmin }: {
     const upcomingOrders = orders
       .map(o => {
         if (!o.pickupDate) return null;
-        const d = parseDateString(o.pickupDate, o.orderLanguage || settings.language || 'pt');
+        const d = parseDateString(o.pickupDate);
         if (!d) return null;
         d.setHours(0, 0, 0, 0);
         return { order: o, date: d };
@@ -2172,7 +2173,7 @@ export default function Admin({ settings, setSettings, setIsAdmin }: {
       const allWithDate = orders
         .map(o => {
           if (!o.pickupDate) return null;
-          const d = parseDateString(o.pickupDate, o.orderLanguage || settings.language || 'pt');
+          const d = parseDateString(o.pickupDate);
           if (!d) return null;
           d.setHours(0, 0, 0, 0);
           return { order: o, date: d };
@@ -2866,19 +2867,20 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
   const filteredOrders = orders.filter(order => {
     const matchesSearch = order.customerName.toLowerCase().includes(orderSearch.toLowerCase());
     
-    const parseDateString = (str: string, lang?: string) => {
-      if (!str || !str.includes('/')) return null;
-      const parts = str.split('/');
-      if (parts.length !== 3) return null;
+    const parseDateString = (str: string) => {
+      if (!str) return null;
+      const dateMatch = str.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      if (!dateMatch) return null;
       
-      let month = parseInt(parts[0]);
-      let day = parseInt(parts[1]);
-      let year = parseInt(parts[2]);
+      let day = parseInt(dateMatch[1], 10);
+      let month = parseInt(dateMatch[2], 10);
+      const year = parseInt(dateMatch[3], 10);
 
-      // Always treat as MM/DD/YYYY by default (USA pattern), but if the first part (month) is > 12, it is definitely DD/MM/YYYY
-      if (month > 12) {
-        day = parseInt(parts[0]);
-        month = parseInt(parts[1]);
+      // Default to DD/MM/YYYY (Brazilian standard); fallback only if second part > 12
+      if (month > 12 && day <= 12) {
+        const tmp = day;
+        day = month;
+        month = tmp;
       }
       
       if (!day || !month || !year || month > 12) return null;
@@ -2892,10 +2894,10 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
       // Try to use pickupDate or scheduledDate first if available, otherwise use createdAt
       let orderDate: Date | null = null;
       if (order.pickupDate) {
-        orderDate = parseDateString(order.pickupDate, order.orderLanguage || settings.language || 'pt');
+        orderDate = parseDateString(order.pickupDate);
       }
       if (!orderDate && order.scheduledDate) {
-        orderDate = parseDateString(order.scheduledDate, order.orderLanguage || settings.language || 'pt');
+        orderDate = parseDateString(order.scheduledDate);
       }
       
       if (!orderDate) {
@@ -2914,11 +2916,11 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
       if (orderDate) {
         orderDate.setHours(0, 0, 0, 0);
         if (startDate && startDate.length === 10) {
-          const start = parseDateString(startDate, settings.language || 'pt');
+          const start = parseDateString(startDate);
           if (start && orderDate < start) matchesDate = false;
         }
         if (endDate && endDate.length === 10) {
-          const end = parseDateString(endDate, settings.language || 'pt');
+          const end = parseDateString(endDate);
           if (end && orderDate > end) matchesDate = false;
         }
       } else {
@@ -3981,24 +3983,28 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
                 <div className="flex flex-col gap-2 bg-gray-50/90 p-4 rounded-2xl border border-gray-200 shadow-inner shrink-0">
                   <div className="text-[10px] font-black uppercase tracking-wider text-gray-600">Filtrar por Período</div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1.5 bg-white border border-gray-300 rounded-xl px-3 py-1.5 shadow-xs">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase">De:</span>
-                      <input 
-                        type="date" 
-                        className="border-0 bg-transparent text-xs font-bold text-gray-800 outline-none cursor-pointer"
-                        value={financeStartDate}
-                        onChange={e => setFinanceStartDate(e.target.value)}
-                      />
-                    </div>
-                    <div className="flex items-center gap-1.5 bg-white border border-gray-300 rounded-xl px-3 py-1.5 shadow-xs">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase">Até:</span>
-                      <input 
-                        type="date" 
-                        className="border-0 bg-transparent text-xs font-bold text-gray-800 outline-none cursor-pointer"
-                        value={financeEndDate}
-                        onChange={e => setFinanceEndDate(e.target.value)}
-                      />
-                    </div>
+                    <BRDatePicker
+                      id="finance-start-date"
+                      compact
+                      align="right"
+                      outputFormat="iso"
+                      prefix="De:"
+                      placeholder="DD/MM/AAAA"
+                      value={financeStartDate}
+                      onChange={setFinanceStartDate}
+                      className="shadow-xs"
+                    />
+                    <BRDatePicker
+                      id="finance-end-date"
+                      compact
+                      align="right"
+                      outputFormat="iso"
+                      prefix="Até:"
+                      placeholder="DD/MM/AAAA"
+                      value={financeEndDate}
+                      onChange={setFinanceEndDate}
+                      className="shadow-xs"
+                    />
                   </div>
                   <div className="flex flex-wrap gap-1.5 mt-1">
                     <button onClick={setPresetThisMonth} className="px-2.5 py-1 text-[10px] font-bold uppercase bg-white hover:bg-gray-100 text-gray-700 rounded-lg transition-all cursor-pointer border border-gray-200 shadow-xs">Este Mês</button>
@@ -4701,12 +4707,16 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[10px] font-bold uppercase text-gray-500">Data do Gasto</label>
-                        <input 
-                          type="date" 
-                          className="w-full p-2.5 rounded-xl border border-gray-300 bg-white text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                        <label className="text-[10px] font-bold uppercase text-gray-500">Data do Gasto (DD/MM/AAAA)</label>
+                        <BRDatePicker
+                          id="var-cost-date"
+                          outputFormat="iso"
+                          align="right"
+                          placeholder="DD/MM/AAAA"
                           value={newVarCost.date || ''}
-                          onChange={e => setNewVarCost({...newVarCost, date: e.target.value})}
+                          onChange={val => setNewVarCost({...newVarCost, date: val})}
+                          className="p-2.5"
+                          inputClassName="text-xs font-bold text-gray-800"
                         />
                       </div>
                     </div>
@@ -8697,39 +8707,25 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
             {orderViewMode === 'list' && (
               <div className="space-y-6">
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="relative">
-                    <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-black/60" size={18} />
-                    <input 
-                      type="text" 
-                      placeholder="DD/MM/AAAA"
-                      className="pl-10 p-2 rounded-xl border-2 border-white bg-white/70 text-black font-semibold text-sm w-32 placeholder-black/50 focus:outline-none focus:ring-2 focus:ring-white"
-                      value={startDate}
-                      onChange={e => {
-                        let val = e.target.value.replace(/\D/g, '');
-                        if (val.length > 8) val = val.slice(0, 8);
-                        if (val.length > 4) val = val.slice(0, 2) + '/' + val.slice(2, 4) + '/' + val.slice(4);
-                        else if (val.length > 2) val = val.slice(0, 2) + '/' + val.slice(2);
-                        setStartDate(val);
-                      }}
-                    />
-                  </div>
+                  <BRDatePicker
+                    id="orders-filter-start-date"
+                    compact
+                    placeholder="DD/MM/AAAA"
+                    value={startDate}
+                    onChange={setStartDate}
+                    className="border-2 border-white bg-white/80 py-2"
+                    inputClassName="w-[86px] text-black font-semibold text-sm"
+                  />
                   <span className="text-white font-semibold drop-shadow-sm">até</span>
-                  <div className="relative">
-                    <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-black/60" size={18} />
-                    <input 
-                      type="text" 
-                      placeholder="DD/MM/AAAA"
-                      className="pl-10 p-2 rounded-xl border-2 border-white bg-white/70 text-black font-semibold text-sm w-32 placeholder-black/50 focus:outline-none focus:ring-2 focus:ring-white"
-                      value={endDate}
-                      onChange={e => {
-                        let val = e.target.value.replace(/\D/g, '');
-                        if (val.length > 8) val = val.slice(0, 8);
-                        if (val.length > 4) val = val.slice(0, 2) + '/' + val.slice(2, 4) + '/' + val.slice(4);
-                        else if (val.length > 2) val = val.slice(0, 2) + '/' + val.slice(2);
-                        setEndDate(val);
-                      }}
-                    />
-                  </div>
+                  <BRDatePicker
+                    id="orders-filter-end-date"
+                    compact
+                    placeholder="DD/MM/AAAA"
+                    value={endDate}
+                    onChange={setEndDate}
+                    className="border-2 border-white bg-white/80 py-2"
+                    inputClassName="w-[86px] text-black font-semibold text-sm"
+                  />
                   <button 
                     onClick={() => {
                       setShowBatchSummary(false);
@@ -9804,7 +9800,7 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
       )}
       
       <div className="mt-32 pt-16 pb-32 border-t border-gray-200/40 w-full">
-        <Footer />
+        <Footer showSchoolBadge />
       </div>
       </main>
 
@@ -10145,15 +10141,11 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <label className="text-xs font-bold uppercase tracking-wider text-gray-700">Data de Entrega (DD/MM/AAAA) (Opcional)</label>
-                    <input 
-                      type="text" 
-                      className="w-full p-3 rounded-xl border border-gray-300 bg-white text-gray-900 placeholder:text-gray-400 font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-800/40"
-                      value={editOrderForm.pickupDate || ''}
-                      onChange={e => {
-                        const masked = handleDateMask(e.target.value);
-                        setEditOrderForm({...editOrderForm, pickupDate: masked});
-                      }}
+                    <BRDatePicker
+                      id="edit-order-pickup-date"
                       placeholder="DD/MM/AAAA"
+                      value={editOrderForm.pickupDate || ''}
+                      onChange={val => setEditOrderForm({...editOrderForm, pickupDate: val})}
                     />
                   </div>
                   <div className="space-y-2">
@@ -10414,46 +10406,49 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                      <div className="sm:col-span-6 space-y-1">
-                        <label className="text-[11px] font-bold text-gray-700">Nome do Item Especial / Avulso</label>
-                        <input
-                          type="text"
-                          placeholder="Ex: Marmita Especial sem Sal, Sobremesa..."
-                          value={manualItemTitle}
-                          onChange={e => setManualItemTitle(e.target.value)}
-                          className="w-full p-2.5 rounded-xl border border-gray-300 bg-white text-xs font-medium text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-800/30"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-3 space-y-1">
-                        <label className="text-[11px] font-bold text-gray-700">Preço Unitário</label>
-                        <div className="relative">
-                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">{currencySymbol}</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <div className="sm:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-2.5 min-w-0">
+                        <div className="sm:col-span-7 space-y-1 min-w-0">
+                          <label className="text-[11px] font-bold text-gray-700 block">Nome do Item Especial / Avulso</label>
                           <input
                             type="text"
-                            placeholder="0,00"
-                            value={manualItemPrice}
-                            onChange={e => {
-                              let v = e.target.value.replace(/\D/g, '');
-                              if (!v) { setManualItemPrice(''); return; }
-                              const num = Number(v) / 100;
-                              setManualItemPrice(num.toLocaleString('pt-BR', { minimumFractionDigits: 2 }));
-                            }}
-                            className="w-full p-2.5 pl-7 rounded-xl border border-gray-300 bg-white text-xs font-bold text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-800/30"
+                            placeholder="Ex: Marmita Especial..."
+                            value={manualItemTitle}
+                            onChange={e => setManualItemTitle(e.target.value)}
+                            className="w-full p-2.5 rounded-xl border border-gray-300 bg-white text-xs sm:text-sm font-medium text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-800/30"
                           />
+                        </div>
+
+                        <div className="sm:col-span-5 space-y-1 min-w-0">
+                          <label className="text-[11px] font-bold text-gray-700 block">Preço Unitário</label>
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">{currencySymbol}</span>
+                            <input
+                              type="text"
+                              placeholder="0,00"
+                              value={manualItemPrice}
+                              onChange={e => {
+                                let v = e.target.value.replace(/\D/g, '');
+                                if (!v) { setManualItemPrice(''); return; }
+                                const num = Number(v) / 100;
+                                setManualItemPrice(num.toLocaleString('pt-BR', { minimumFractionDigits: 2 }));
+                              }}
+                              className="w-full p-2.5 pl-8 rounded-xl border border-gray-300 bg-white text-xs sm:text-sm font-bold text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-800/30"
+                            />
+                          </div>
                         </div>
                       </div>
 
-                      <div className="sm:col-span-3 space-y-1">
-                        <label className="text-[11px] font-bold text-gray-700">Qtd</label>
-                        <div className="flex gap-1.5">
+                      <div className="sm:col-span-5 space-y-1">
+                        <label className="text-[11px] font-bold text-gray-700 block">Qtd e Adicionar</label>
+                        <div className="flex items-center gap-2">
                           <input
                             type="number"
                             min="1"
                             value={manualItemQty}
                             onChange={e => setManualItemQty(Math.max(1, parseInt(e.target.value) || 1))}
-                            className="w-14 p-2.5 rounded-xl border border-gray-300 bg-white text-xs font-bold text-center text-gray-900 shadow-sm focus:outline-none"
+                            className="w-16 p-2.5 rounded-xl border border-gray-300 bg-white text-xs sm:text-sm font-bold text-center text-gray-900 shadow-sm focus:outline-none shrink-0"
+                            title="Quantidade"
                           />
                           <button
                             type="button"
@@ -10479,9 +10474,10 @@ TOTAL: ${currencySymbol} ${orderTotalStr}
                               setManualItemQty(1);
                               toast.success(`Item avulso "${newItem.title}" adicionado!`);
                             }}
-                            className="flex-grow p-2.5 bg-amber-900 hover:bg-amber-950 text-white text-xs font-bold rounded-xl transition-all shadow cursor-pointer whitespace-nowrap"
+                            className="flex-1 py-2.5 px-3 bg-amber-900 hover:bg-amber-950 text-white font-bold rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap uppercase tracking-wider cursor-pointer shadow-md flex items-center justify-center gap-1.5 active:scale-95"
                           >
-                            + Adicionar
+                            <Plus size={16} className="shrink-0" />
+                            <span>Adicionar</span>
                           </button>
                         </div>
                       </div>

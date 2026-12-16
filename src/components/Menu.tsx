@@ -47,7 +47,7 @@ const translations = {
     whatsappDate: 'Data',
     whatsappAt: 'às',
     pickupDate: 'Data de Entrega/Retirada',
-    pickupDatePlaceholder: 'MM/DD/AAAA',
+    pickupDatePlaceholder: 'DD/MM/AAAA',
     consultMessage: 'Existem itens no pedido com valores a consultar. Aguarde a confirmação pelo WhatsApp.'
   },
   en: {
@@ -86,9 +86,28 @@ const translations = {
     whatsappDate: 'Date',
     whatsappAt: 'at',
     pickupDate: 'Pickup/Delivery Date',
-    pickupDatePlaceholder: 'MM/DD/YYYY',
+    pickupDatePlaceholder: 'DD/MM/YYYY',
     consultMessage: 'There are items with values to be consulted. Please wait for confirmation via WhatsApp.'
   }
+};
+
+const hasFilledNutritionalInfo = (info?: Product['nutritionalInfo'] | null): boolean => {
+  if (!info) return false;
+  return Boolean(
+    info.servingSize?.trim() ||
+    info.servingsPerContainer?.trim() ||
+    info.calories?.trim() ||
+    info.carbohydrates?.trim() ||
+    info.carbs?.trim() ||
+    info.totalSugars?.trim() ||
+    info.addedSugars?.trim() ||
+    info.proteins?.trim() ||
+    info.totalFat?.trim() ||
+    info.saturatedFat?.trim() ||
+    info.transFat?.trim() ||
+    info.fiber?.trim() ||
+    info.sodium?.trim()
+  );
 };
 
 const formatBRPhone = (value: string): string => {
@@ -469,23 +488,18 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
 
   const [activeScreen, setActiveScreen] = useState<'intro' | 'selector' | 'menu'>(() => {
     try {
-      const saved = sessionStorage.getItem('laricas_active_screen');
-      if (saved === 'menu' || saved === 'intro') {
-        return saved as any;
-      }
+      sessionStorage.removeItem('laricas_active_screen');
+      localStorage.removeItem('laricas_active_screen');
     } catch {}
-    if (settings.introEnabled !== false) return 'intro';
-    return 'menu';
+    return settings.introEnabled !== false ? 'intro' : 'menu';
   });
   const [selectedCatalog, setSelectedCatalog] = useState<'catalog1' | 'catalog2' | 'catalog3' | 'catalog4' | null>('catalog1');
 
   useEffect(() => {
-    if (settings) {
-      if (settings.introEnabled === false) {
-        setActiveScreen('menu');
-      }
+    if (settings?.introEnabled === false) {
+      setActiveScreen('menu');
     }
-  }, [settings]);
+  }, [settings?.introEnabled]);
 
   useEffect(() => {
     if (activeScreen === 'selector') {
@@ -781,6 +795,32 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
         return prev.map(item => item === existing ? { ...item, quantity: item.quantity + customQty } : item);
       }
       return [...prev, { id: Math.random().toString(36).substr(2, 9), productId: product.id, quantity: customQty }];
+    });
+  };
+
+  const quickAddToCart = (product: Product) => {
+    if (Boolean(product.trackStock) && typeof product.stock === 'number') {
+      const currentQty = cart
+        .filter(item => item.productId === product.id && !item.selectedSize)
+        .reduce((sum, item) => sum + item.quantity, 0);
+      if (currentQty >= product.stock) {
+        toast.error(`Estoque insuficiente. Disponível: ${product.stock} unid.`);
+        return;
+      }
+    }
+    setCart(prev => {
+      const existing = prev.find(item =>
+        item.productId === product.id &&
+        !item.mealOptions &&
+        !item.selectedSize &&
+        !item.cakeOptions &&
+        !item.sandwichOptions &&
+        !item.comboOptions
+      );
+      if (existing) {
+        return prev.map(item => item === existing ? { ...item, quantity: item.quantity + 1 } : item);
+      }
+      return [...prev, { id: Math.random().toString(36).substr(2, 9), productId: product.id, quantity: 1 }];
     });
   };
 
@@ -1755,8 +1795,11 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
       zipCode: b2bZipCode,
       city: b2bCity,
       pickupDate: b2bDate ? (() => {
-        const [year, month, day] = b2bDate.split('-');
-        return `${month}/${day}/${year}`;
+        if (b2bDate.includes('-')) {
+          const [year, month, day] = b2bDate.split('-');
+          return `${day}/${month}/${year}`;
+        }
+        return b2bDate;
       })() : '',
       birthday: '',
       observation: b2bObservation,
@@ -1764,7 +1807,7 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
       items: orderItems,
       total: 0,
       createdAt: serverTimestamp(),
-      orderLanguage: 'en',
+      orderLanguage: 'pt',
       isB2B: true,
       isPJ: true,
       b2bManagerName: b2bResponsibleName,
@@ -1824,8 +1867,8 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
       setIsReturningB2b(true);
 
       const now = new Date();
-      const timeStr = now.toLocaleTimeString('en-US', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
-      const dateStr = now.toLocaleDateString('en-US', { timeZone: 'America/Sao_Paulo' });
+      const timeStr = now.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+      const dateStr = now.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
       let message = `*Pedido Corporativo - ${settings.brandName || settings.slug}*\n`;
       message += `*Date:* ${dateStr} at ${timeStr}\n\n`;
@@ -1927,10 +1970,6 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
           <div className="w-full pt-2 space-y-3">
             <button
               onClick={() => {
-                try {
-                  sessionStorage.setItem('laricas_active_screen', 'menu');
-                  localStorage.setItem('laricas_active_screen', 'menu');
-                } catch {}
                 setActiveScreen('menu');
               }}
               className="w-full py-4 px-6 rounded-full font-bold text-sm tracking-widest uppercase shadow-xl hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
@@ -2108,7 +2147,6 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                               : "bg-white/90 text-amber-950 hover:bg-white border-amber-900/15 hover:border-amber-900/30"
                           )}
                         >
-                          <span className="text-sm">⚖️</span>
                           <span className="font-extrabold">{g.weight}</span>
                         </button>
                       );
@@ -2156,7 +2194,7 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
 
                           <div className="flex items-center justify-between gap-2">
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-950 border border-amber-200">
-                              ⚖️ {currentGroup.weight}
+                              {currentGroup.weight}
                             </span>
                             {tier.showUnitPriceBadge !== false && unitPrice > 0 && (
                               <span className="text-[11px] font-black text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/80">
@@ -2242,33 +2280,105 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                       (product.hasSizes && product.sizes && product.sizes.some(s => Boolean(s.trackStock) && typeof s.stock === 'number' && s.stock > 0))
                     );
 
+                    if (product.isCombo) {
+                      const isFixed = Boolean(product.weight) && (product.comboPricingType === 'fixed' || (product.priceType !== 'starting' && product.comboPricingType !== 'variable'));
+                      const fixedPrice = (product.price > 0 ? product.price : (product.oldPrice || 0));
+                      const startingPrice = getComboStartingPrice(product);
+                      const hasOldPrice = Boolean(product.oldPrice && product.oldPrice > (isFixed ? fixedPrice : startingPrice));
+                      const formattedPrice = (isFixed ? fixedPrice : startingPrice).toFixed(2).replace('.', ',');
+
+                      return (
+                        <motion.div
+                          key={product.id}
+                          initial={{ opacity: 0, y: 20 }}
+                          whileInView={{ opacity: 1, y: 0 }}
+                          viewport={{ once: true }}
+                          onClick={() => {
+                            setSelectedComboProduct(product);
+                            setComboSelections({});
+                            setComboSearchTerm('');
+                          }}
+                          className="glass rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5 cursor-pointer hover:shadow-md transition-all duration-300 w-full"
+                        >
+                          <div className="flex items-center gap-3.5 sm:gap-4 w-full">
+                            <div className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-xl overflow-hidden flex-shrink-0 bg-white/50 shadow-sm border border-black/5">
+                              {product.image ? (
+                                <img src={product.image} alt={product.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-2xl font-bold text-gray-400">🍽️</div>
+                              )}
+                            </div>
+
+                            <div className="flex-1 min-w-0 text-black space-y-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {isProntaEntrega && (
+                                  <span className="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-xs whitespace-nowrap">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                                    Pronta entrega
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-950 border border-amber-500/30 whitespace-nowrap">
+                                  {product.weight ? `Pacote ${product.comboQuantity || 5} marmitas (${product.weight})` : `Combo (mín. ${product.comboQuantity || 5} marmitas)`}
+                                </span>
+                              </div>
+
+                              <h3 className="text-base sm:text-lg font-serif font-bold text-black leading-snug">
+                                {product.title}
+                              </h3>
+
+                              {product.description && (
+                                <p className="text-xs text-black/75 leading-relaxed line-clamp-2">
+                                  {product.description}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-black/10 w-full">
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex items-baseline gap-2 flex-wrap">
+                                {hasOldPrice && (
+                                  <span className="text-xs line-through text-gray-400 font-bold whitespace-nowrap">
+                                    De {currencySymbol} {product.oldPrice!.toFixed(2).replace('.', ',')}
+                                  </span>
+                                )}
+                                <p className="text-base sm:text-lg font-black font-serif whitespace-nowrap" style={{ color: settings.primaryColor }}>
+                                  {isFixed ? `${currencySymbol} ${formattedPrice}` : `A partir de ${currencySymbol} ${formattedPrice}`}
+                                </p>
+                              </div>
+                              <span className="text-[11px] sm:text-xs text-gray-600 font-medium block leading-snug">
+                                {product.weight
+                                  ? `${product.comboQuantity || 5} marmitas (${product.weight}) • valor fixo fechado`
+                                  : `Mínimo de ${product.comboQuantity || 5} marmitas • pratos e tamanhos à escolha`}
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedComboProduct(product);
+                                setComboSelections({});
+                                setComboSearchTerm('');
+                              }}
+                              className="w-full sm:w-auto px-5 py-2.5 sm:py-2 rounded-full shadow-md font-bold text-xs sm:text-sm hover:scale-[1.02] active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 focus:outline-none shrink-0"
+                              style={{ backgroundColor: settings.primaryColor, color: getContrastText(settings.primaryColor) }}
+                            >
+                              <Plus size={15} />
+                              <span>Montar Combo</span>
+                            </button>
+                          </div>
+                        </motion.div>
+                      );
+                    }
+
                     return (
                     <motion.div
                       key={product.id}
                       initial={{ opacity: 0, y: 20 }}
                       whileInView={{ opacity: 1, y: 0 }}
                       viewport={{ once: true }}
-                      onClick={(e) => {
-                        // If user click is inside the cart button container, don't trigger card action
-                        if ((e.target as HTMLElement).closest('.cart-button-area')) {
-                          return;
-                        }
-                        
-                        if (product.isCombo) {
-                          setSelectedComboProduct(product);
-                          setComboSelections({});
-                          setComboSearchTerm('');
-                          return;
-                        }
-
-                        setSelectedProductForDetails(product);
-                        if (product.sizes && product.sizes.length > 0) {
-                          setSelectedSize(product.sizes[0]);
-                        } else {
-                          setSelectedSize(null);
-                        }
-                      }}
-                      className="glass rounded-2xl p-3.5 sm:p-4 md:p-5 flex gap-3.5 sm:gap-4 items-start sm:items-center cursor-pointer hover:shadow-md transition-all duration-300 w-full"
+                      className="glass rounded-2xl p-3.5 sm:p-4 md:p-5 flex gap-3.5 sm:gap-4 items-start sm:items-center hover:shadow-md transition-all duration-300 w-full cursor-default"
                     >
                       <div className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-xl overflow-hidden flex-shrink-0 bg-white/50 shadow-sm border border-black/5 self-start sm:self-center">
                         {product.image ? (
@@ -2311,7 +2421,7 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                             ) : null}
                             {product.isCombo && (
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-950 border border-amber-500/30 whitespace-nowrap">
-                                {product.weight ? `🍱 Pacote ${product.comboQuantity || 5} marmitas (${product.weight})` : `🍱 Combo (mín. ${product.comboQuantity || 5} marmitas)`}
+                                {product.weight ? `Pacote ${product.comboQuantity || 5} marmitas (${product.weight})` : `Combo (mín. ${product.comboQuantity || 5} marmitas)`}
                               </span>
                             )}
                           </div>
@@ -2463,10 +2573,10 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                                 );
                               }
 
-                              const requiresCustomization = !!((product.sizes && product.sizes.length > 0) || product.isCustomCake || product.isMeal);
+                              const requiresMandatoryChoice = Boolean((product.sizes && product.sizes.length > 0) || product.isCustomCake || product.isCustomSandwich);
                               const totalQty = cart.filter(item => item.productId === product.id).reduce((sum, item) => sum + item.quantity, 0);
 
-                              if (requiresCustomization) {
+                              if (requiresMandatoryChoice) {
                                 if (totalQty > 0) {
                                   return (
                                     <div className="flex items-center gap-1 bg-white/75 backdrop-blur-sm p-1 rounded-full border border-black/10 shadow-md">
@@ -2542,7 +2652,7 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                                       <button 
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          addToCart(product);
+                                          quickAddToCart(product);
                                         }}
                                         className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shadow-md cursor-pointer active:scale-95 transition-all focus:outline-none"
                                         style={{ backgroundColor: settings.primaryColor, color: getContrastText(settings.primaryColor) }}
@@ -2556,7 +2666,7 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                                     <button 
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        addToCart(product);
+                                        quickAddToCart(product);
                                       }}
                                       className="w-8 h-8 sm:w-10 sm:h-10 rounded-full shadow-lg font-bold hover:scale-105 active:scale-95 transition-all cursor-pointer flex items-center justify-center focus:outline-none"
                                       style={{ backgroundColor: settings.primaryColor, color: getContrastText(settings.primaryColor) }}
@@ -3365,14 +3475,15 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                         </div>
 
                         <div className="space-y-1">
-                          <label className="text-xs font-bold uppercase text-black">Target Deliver Date *</label>
-                          <input 
+                          <label className="text-xs font-bold uppercase text-black">Data de Entrega (DD/MM/AAAA) *</label>
+                          <BRDatePicker
+                            id="b2b-checkout-date"
                             required
-                            type="date" 
-                            className="w-full p-3 rounded-xl border border-gray-300 focus:ring-2 outline-none text-black font-sans font-semibold"
-                            style={{ '--tw-ring-color': settings.primaryColor } as any}
+                            outputFormat="iso"
+                            placeholder="DD/MM/AAAA"
                             value={b2bDate}
-                            onChange={e => setB2bDate(e.target.value)}
+                            onChange={setB2bDate}
+                            primaryColor={settings.primaryColor}
                           />
                         </div>
                       </div>
@@ -3772,14 +3883,8 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                   </div>
 
                   {/* Tabela Nutricional */}
-                  {selectedProductForDetails.nutritionalInfo && (() => {
-                    const info = selectedProductForDetails.nutritionalInfo;
-                    const hasNutritionalInfo = info && (
-                      info.servingSize || info.servingsPerContainer ||
-                      info.calories || info.carbohydrates || info.carbs || info.totalSugars || info.addedSugars ||
-                      info.proteins || info.totalFat || info.saturatedFat || info.transFat || info.fiber || info.sodium
-                    );
-                    if (!hasNutritionalInfo) return null;
+                  {hasFilledNutritionalInfo(selectedProductForDetails.nutritionalInfo) && (() => {
+                    const info = selectedProductForDetails.nutritionalInfo!;
 
                     const hasAnyVd = Boolean(
                       info.caloriesVd || info.carbsVd || info.totalSugarsVd || info.addedSugarsVd ||
@@ -4856,11 +4961,10 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                                 <button
                                   type="button"
                                   onClick={() => setSelectedDishForNutritionalInfo(dish)}
-                                  className="text-xs font-bold underline hover:opacity-80 inline-flex items-center gap-1 cursor-pointer pt-0.5"
+                                  className="text-xs font-bold underline hover:opacity-80 inline-flex items-center cursor-pointer pt-0.5"
                                   style={{ color: settings.primaryColor || '#865d39' }}
                                 >
-                                  <Info size={13} />
-                                  <span>{dish.nutritionalInfo ? 'Ver Tabela Nutricional' : 'Ver Descrição e Detalhes'}</span>
+                                  <span>Ver detalhes</span>
                                 </button>
                               </div>
                             </div>
@@ -5170,14 +5274,8 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                   )}
 
                   {/* Tabela Nutricional */}
-                  {selectedDishForNutritionalInfo.nutritionalInfo && (() => {
-                    const info = selectedDishForNutritionalInfo.nutritionalInfo;
-                    const hasNutritionalInfo = info && (
-                      info.servingSize || info.servingsPerContainer ||
-                      info.calories || info.carbohydrates || info.carbs || info.totalSugars || info.addedSugars ||
-                      info.proteins || info.totalFat || info.saturatedFat || info.transFat || info.fiber || info.sodium
-                    );
-                    if (!hasNutritionalInfo) return null;
+                  {hasFilledNutritionalInfo(selectedDishForNutritionalInfo.nutritionalInfo) && (() => {
+                    const info = selectedDishForNutritionalInfo.nutritionalInfo!;
 
                     const hasAnyVd = Boolean(
                       info.caloriesVd || info.carbsVd || info.totalSugarsVd || info.addedSugarsVd ||
@@ -6673,14 +6771,15 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                   <div className="space-y-1">
                     <label className="text-[10px] font-extrabold uppercase tracking-wider text-black flex items-center gap-1.5">
                       <Calendar size={12} className="text-[#865d39]" /> 
-                      Scheduled Delivery Date (Calendar) *
+                      Data de Entrega (DD/MM/AAAA) *
                     </label>
-                    <input 
-                      type="date" 
-                      className="w-full p-3 rounded-xl border border-gray-300 bg-white text-xs outline-none text-black font-extrabold text-black active:border-black select-all"
-                      style={{ color: '#000000' }}
+                    <BRDatePicker
+                      id="b2b-modal-date"
+                      outputFormat="iso"
+                      placeholder="DD/MM/AAAA"
                       value={b2bDate}
-                      onChange={e => setB2bDate(e.target.value)}
+                      onChange={setB2bDate}
+                      inputClassName="text-xs font-extrabold text-black"
                     />
                   </div>
 
@@ -6806,8 +6905,11 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                         
                         // Construct state map and trigger submitting method
                         const formattedDateForDb = (() => {
-                          const [year, month, day] = b2bDate.split('-');
-                          return `${month}/${day}/${year}`;
+                          if (b2bDate.includes('-')) {
+                            const [year, month, day] = b2bDate.split('-');
+                            return `${day}/${month}/${year}`;
+                          }
+                          return b2bDate;
                         })();
 
                         const orderItems = [];
@@ -6826,7 +6928,7 @@ export default function Menu({ settings: initialSettings }: { settings: Settings
                           items: orderItems,
                           total: 0,
                           createdAt: serverTimestamp(),
-                          orderLanguage: 'en',
+                          orderLanguage: 'pt',
                           isB2B: true,
                           isPJ: true,
                           b2bManagerName: b2bResponsibleName,
